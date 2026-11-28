@@ -1,0 +1,6 @@
+{
+  "name": "ĐẤU TRƯỜNG TRI THỨC AI",
+  "description": "Đấu trường Tri thức AI – Chinh phục Toán và Tiếng Việt cho học sinh lớp 1, lớp 2 Trường Tiểu học Phạm Phi Hùng.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
