@@ -105,7 +105,7 @@ export default function App() {
             }}
             className="text-lg sm:text-xl font-extrabold tracking-tight text-sky-700 whitespace-nowrap shrink-0"
           >
-            ĐẤU TRƯỜNG TRI THỨC AI
+            HỌC VUI - VUI HỌC
           </a>
 
           {/* Zone 2: Concise single-line nav links */}
@@ -228,7 +228,7 @@ export default function App() {
                   {settings.school_name} · {settings.teacher_name}
                 </div>
                 <h1 className="text-4xl sm:text-5xl font-extrabold tracking-tight text-slate-900 leading-[1.15] text-balance">
-                  ĐẤU TRƯỜNG TRI THỨC AI
+                  HỌC VUI - VUI HỌC
                 </h1>
                 <p className="text-lg sm:text-xl font-semibold text-orange-600">
                   “Học vui mỗi ngày – Tự tin chinh phục đỉnh cao tri thức!”
@@ -297,7 +297,7 @@ export default function App() {
                 <div className="w-full rounded-3xl overflow-hidden border border-slate-200 bg-sky-100 shadow-sm">
                   <img
                     src={HERO_STAGE_URL}
-                    alt="Học sinh tiểu học vui học tại Đấu trường Tri thức AI"
+                    alt="Học sinh tiểu học vui học tại Học vui - Vui học"
                     referrerPolicy="no-referrer"
                     className="w-full h-full min-h-[280px] object-cover"
                   />
@@ -465,7 +465,7 @@ export default function App() {
       )}
 
       <footer className="border-t border-slate-200 bg-white py-6 px-4 text-center text-xs text-slate-500">
-        {settings.school_name} · {settings.teacher_name} · Đấu trường Tri thức AI (Toán & Tiếng Việt Lớp 1, Lớp 2)
+        {settings.school_name} · {settings.teacher_name} · Học vui - Vui học (Toán & Tiếng Việt Lớp 1, Lớp 2)
       </footer>
 
       {loginModalRole && (

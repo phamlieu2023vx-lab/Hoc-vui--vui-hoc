@@ -136,7 +136,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         <h2 className="text-xl font-extrabold text-slate-900 mb-4">
           {role === 'student' && studentMode === 'register'
             ? 'Đăng ký tài khoản Học sinh'
-            : 'Đăng nhập Đấu trường Tri thức AI'}
+            : 'Đăng nhập Học vui - Vui học'}
         </h2>
 
         <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl mb-4">
