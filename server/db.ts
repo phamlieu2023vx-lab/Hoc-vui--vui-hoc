@@ -62,7 +62,7 @@ export function initDatabase(): void {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       subject TEXT NOT NULL CHECK (subject IN ('tieng_viet', 'toan')),
       grade INTEGER NOT NULL CHECK (grade IN (1, 2)),
-      round_number INTEGER NOT NULL CHECK (round_number BETWEEN 1 AND 6),
+      round_number INTEGER NOT NULL CHECK (round_number >= 1),
       title TEXT NOT NULL,
       description TEXT NOT NULL,
       question_count INTEGER NOT NULL,
@@ -72,6 +72,20 @@ export function initDatabase(): void {
       min_score_to_unlock INTEGER NOT NULL DEFAULT 0,
       is_locked_override INTEGER NOT NULL DEFAULT 0,
       UNIQUE(subject, grade, round_number)
+    );
+
+    CREATE TABLE IF NOT EXISTS student_round_progress (
+      student_id INTEGER NOT NULL,
+      round_id INTEGER NOT NULL,
+      adaptive_tier INTEGER NOT NULL DEFAULT 1,
+      last_score INTEGER NOT NULL DEFAULT 0,
+      best_score INTEGER NOT NULL DEFAULT 0,
+      attempts_count INTEGER NOT NULL DEFAULT 0,
+      streak_high INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (student_id, round_id),
+      FOREIGN KEY(student_id) REFERENCES students(id) ON DELETE CASCADE,
+      FOREIGN KEY(round_id) REFERENCES rounds(id) ON DELETE CASCADE
     );
 
     CREATE TABLE IF NOT EXISTS exams (
@@ -148,10 +162,56 @@ export function initDatabase(): void {
     CREATE INDEX IF NOT EXISTS idx_attempts_contest ON attempts(contest_id);
   `);
 
+  migrateRoundsTableConstraint();
   seedDefaultSettings();
   seedDefaultStudents();
   seedDefaultRounds();
   seedQuestionBankIfEmpty();
+}
+
+function migrateRoundsTableConstraint(): void {
+  const row = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'rounds'")
+    .get() as { sql?: string } | undefined;
+  if (!row?.sql || !row.sql.includes('BETWEEN 1 AND 6')) return;
+
+  db.pragma('foreign_keys = OFF');
+  const tx = db.transaction(() => {
+    db.exec(`
+      CREATE TABLE rounds_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        subject TEXT NOT NULL CHECK (subject IN ('tieng_viet', 'toan')),
+        grade INTEGER NOT NULL CHECK (grade IN (1, 2)),
+        round_number INTEGER NOT NULL CHECK (round_number >= 1),
+        title TEXT NOT NULL,
+        description TEXT NOT NULL,
+        question_count INTEGER NOT NULL,
+        duration_minutes INTEGER NOT NULL,
+        difficulty_profile TEXT NOT NULL,
+        unlock_condition TEXT NOT NULL DEFAULT 'open' CHECK (unlock_condition IN ('open', 'prev_completed', 'min_score')),
+        min_score_to_unlock INTEGER NOT NULL DEFAULT 0,
+        is_locked_override INTEGER NOT NULL DEFAULT 0,
+        UNIQUE(subject, grade, round_number)
+      );
+      INSERT INTO rounds_new (
+        id, subject, grade, round_number, title, description,
+        question_count, duration_minutes, difficulty_profile,
+        unlock_condition, min_score_to_unlock, is_locked_override
+      )
+      SELECT
+        id, subject, grade, round_number, title, description,
+        question_count, duration_minutes, difficulty_profile,
+        unlock_condition, min_score_to_unlock, is_locked_override
+      FROM rounds;
+      DROP TABLE rounds;
+      ALTER TABLE rounds_new RENAME TO rounds;
+    `);
+  });
+  try {
+    tx();
+  } finally {
+    db.pragma('foreign_keys = ON');
+  }
 }
 
 function seedDefaultSettings(): void {
@@ -163,6 +223,7 @@ function seedDefaultSettings(): void {
     sound_default: 'true',
     daily_challenge_reward_stars: '15',
     allow_student_leaderboard: 'true',
+    auto_upgrade_rounds: 'true',
     ai_guidelines:
       'Bám sát Chương trình Giáo dục phổ thông 2018 môn Tiếng Việt và Toán lớp 1, lớp 2. Không đưa kiến thức vượt chương trình.',
   };
@@ -371,10 +432,11 @@ export function exportDatabaseBackup() {
   const exams = db.prepare('SELECT * FROM exams').all();
   const contests = db.prepare('SELECT * FROM contests').all();
   const attempts = db.prepare('SELECT * FROM attempts').all();
+  const studentRoundProgress = db.prepare('SELECT * FROM student_round_progress').all();
   return {
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
-    data: { settings, students, questions, rounds, exams, contests, attempts },
+    data: { settings, students, questions, rounds, exams, contests, attempts, studentRoundProgress },
   };
 }
 
@@ -387,6 +449,7 @@ export function restoreDatabaseBackup(payload: {
     exams?: Array<Record<string, unknown>>;
     contests?: Array<Record<string, unknown>>;
     attempts?: Array<Record<string, unknown>>;
+    studentRoundProgress?: Array<Record<string, unknown>>;
   };
 }): void {
   const d = payload.data;
@@ -395,6 +458,7 @@ export function restoreDatabaseBackup(payload: {
   }
 
   const tx = db.transaction(() => {
+    db.prepare('DELETE FROM student_round_progress').run();
     db.prepare('DELETE FROM exam_sessions').run();
     db.prepare('DELETE FROM attempts').run();
     db.prepare('DELETE FROM contests').run();
@@ -555,6 +619,25 @@ export function restoreDatabaseBackup(payload: {
           a.medal,
           a.details_json,
           a.created_at ?? new Date().toISOString()
+        );
+      }
+    }
+
+    if (Array.isArray(d.studentRoundProgress)) {
+      const insProg = db.prepare(`
+        INSERT INTO student_round_progress (student_id, round_id, adaptive_tier, last_score, best_score, attempts_count, streak_high, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      for (const p of d.studentRoundProgress) {
+        insProg.run(
+          p.student_id,
+          p.round_id,
+          p.adaptive_tier ?? 1,
+          p.last_score ?? 0,
+          p.best_score ?? 0,
+          p.attempts_count ?? 0,
+          p.streak_high ?? 0,
+          p.updated_at ?? new Date().toISOString()
         );
       }
     }

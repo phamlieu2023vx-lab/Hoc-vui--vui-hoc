@@ -121,7 +121,7 @@ export default function App() {
                 href="#rounds"
                 className="hover:text-sky-700 transition-colors whitespace-nowrap shrink-0"
               >
-                6 Vòng thi
+                Lộ trình Vòng thi
               </a>
               <a
                 href="#modes"
@@ -234,7 +234,7 @@ export default function App() {
                   “Học vui mỗi ngày – Tự tin chinh phục đỉnh cao tri thức!”
                 </p>
                 <p className="text-base text-slate-600 leading-relaxed max-w-xl">
-                  Sân chơi ôn luyện Toán học và Tiếng Việt dành riêng cho học sinh lớp 1, lớp 2. Rèn luyện tư duy, làm quen thi trực tuyến qua 6 vòng thi hấp dẫn, tích lũy sao thưởng và huy chương mỗi ngày.
+                  Sân chơi ôn luyện Toán học và Tiếng Việt dành riêng cho học sinh lớp 1, lớp 2. Rèn luyện tư duy, làm quen thi trực tuyến với lộ trình vòng thi tự động nâng cấp theo tiến bộ, tích lũy sao thưởng và huy chương mỗi ngày.
                 </p>
 
                 <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -288,7 +288,7 @@ export default function App() {
                   />
                   <div className="text-sm text-slate-700 leading-relaxed">
                     <span className="font-bold text-slate-900">Cú Mèo Tri Thức nhắn nhủ: </span>
-                    Chỉ cần đăng ký bằng <span className="font-bold text-sky-700">Tên và Mật khẩu (gồm chữ và số)</span> — không cần mã số học sinh — là em có thể bắt đầu hành trình chinh phục 6 vòng thi ngay!
+                    Chỉ cần đăng ký bằng <span className="font-bold text-sky-700">Tên và Mật khẩu (gồm chữ và số)</span> — không cần mã số học sinh — là em có thể bắt đầu hành trình chinh phục các vòng thi tự động nâng cấp ngay!
                   </div>
                 </div>
               </div>
@@ -324,9 +324,9 @@ export default function App() {
               <div className="bg-white rounded-2xl border border-slate-200 p-5">
                 <div className="text-xs font-semibold text-slate-500">Lộ trình thi đấu</div>
                 <div className="text-2xl font-extrabold text-slate-900 tabular-nums mt-1">
-                  6 Vòng thi
+                  6+ Vòng nâng cấp
                 </div>
-                <div className="text-xs text-slate-500 mt-1">Từ Khởi động đến Trạng nguyên nhí</div>
+                <div className="text-xs text-slate-500 mt-1">Tự động mở rộng &amp; nâng cấp theo tiến bộ</div>
               </div>
               <div className="bg-white rounded-2xl border border-slate-200 p-5">
                 <div className="text-xs font-semibold text-slate-500">Trợ lý AI Giáo dục</div>
@@ -412,22 +412,22 @@ export default function App() {
             </div>
           </section>
 
-          {/* 6 ROUNDS OVERVIEW */}
+          {/* ADAPTIVE ROUNDS OVERVIEW */}
           <section id="rounds" className="max-w-7xl mx-auto px-4 sm:px-6 py-10">
             <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mb-2">
-              Hệ thống 6 Vòng Thi Theo Lộ Trình
+              Hệ thống Vòng Thi Tự Động Nâng Cấp Theo Tiến Bộ
             </h2>
             <p className="text-slate-600 mb-6">
-              Mỗi môn học gồm 6 vòng thi độc lập với độ khó tăng dần, giáo viên toàn quyền điều chỉnh số câu và điều kiện mở khóa.
+              Bắt đầu với 6 vòng thi nền tảng và tự động nâng cấp độ khó, mở rộng thêm Vòng 7, Vòng 8, Vòng 9+ khi học sinh đạt kết quả tốt. Giáo viên có thể thêm vòng mới hoặc điều chỉnh bất cứ lúc nào.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {[
-                { n: 'Vòng 1: KHỞI ĐỘNG', info: '10 câu · 10 phút · Mức độ dễ', desc: 'Kiểm tra kiến thức cơ bản nhẹ nhàng.' },
-                { n: 'Vòng 2: VƯỢT CHƯỚNG NGẠI VẬT', info: '15 câu · 15 phút · Dễ & Trung bình', desc: 'Kết hợp câu hỏi hình ảnh và điền đáp án.' },
+                { n: 'Vòng 1: KHỞI ĐỘNG', info: '10 câu · 10 phút · Tự nâng cấp Cấp 1 → 5+', desc: 'Kiểm tra kiến thức cơ bản nhẹ nhàng, tự nâng cấp khi đạt điểm cao.' },
+                { n: 'Vòng 2: VƯỢT CHƯỚNG NGẠI VẬT', info: '15 câu · 15 phút · Dễ & Trung bình', desc: 'Kết hợp câu hỏi hình ảnh và điền đáp án, ưu tiên củng cố chủ đề yếu.' },
                 { n: 'Vòng 3: TĂNG TỐC', info: '20 câu · 20 phút · Trung bình', desc: 'Rèn tính nhanh, tìm từ, tìm quy luật dãy số.' },
                 { n: 'Vòng 4: CHINH PHỤC', info: '25 câu · 25 phút · Trung bình & Nâng cao', desc: 'Kết hợp đa dạng các dạng bài tổng hợp.' },
                 { n: 'Vòng 5: VỀ ĐÍCH', info: '30 câu · 30 phút · Nâng cao', desc: 'Câu hỏi tư duy logic và giải toán vận dụng.' },
-                { n: 'Vòng 6: TRẠNG NGUYÊN NHÍ', info: '30 câu · 30 phút · Đề tổng hợp', desc: 'Đánh giá toàn diện kiến thức và kỹ năng.' },
+                { n: 'Vòng 6+: TRẠNG NGUYÊN & MỞ RỘNG', info: '30–35 câu · Tự mở Vòng 7, 8, 9+...', desc: 'Vượt qua Vòng 6 tự động mở khóa Vòng Bứt phá, Tinh anh, Siêu trí tuệ và hơn thế nữa!' },
               ].map((r) => (
                 <div key={r.n} className="bg-white rounded-2xl border border-slate-200 p-5">
                   <div className="text-xs font-bold text-sky-700">{r.info}</div>

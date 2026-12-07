@@ -1044,11 +1044,156 @@ app.post('/api/ai/generate-questions', requireTeacher, async (req, res) => {
 });
 
 // ============================================================================
-// ROUNDS CONFIGURATION & STATUS
+// ROUNDS CONFIGURATION, ADAPTIVE ENGINE & AUTO-UPGRADE
 // ============================================================================
+function getAdaptiveTierMeta(tier: number) {
+  const safeTier = Math.max(1, Math.min(10, Math.floor(tier)));
+  const labels: Record<number, { label: string; diffLabel: string }> = {
+    1: { label: 'Cấp 1 · Cơ bản', diffLabel: 'Mức độ theo chuẩn vòng thi' },
+    2: { label: 'Cấp 2 · Nâng cao', diffLabel: 'Tăng cường Thông hiểu & Vận dụng' },
+    3: { label: 'Cấp 3 · Bứt phá', diffLabel: 'Ưu tiên câu Vận dụng & chủ đề cần rèn' },
+    4: { label: 'Cấp 4 · Tinh anh', diffLabel: 'Thử thách cao · Tăng tốc tư duy' },
+  };
+  const info = labels[safeTier] ?? {
+    label: `Cấp ${safeTier} · Siêu đẳng`,
+    diffLabel: 'Thử thách Vận dụng chuyên sâu',
+  };
+  return {
+    tier: safeTier,
+    label: info.label,
+    diffLabel: info.diffLabel,
+    bonusStarPercent: Math.min((safeTier - 1) * 20, 100),
+    extraQuestions: Math.min((safeTier - 1) * 2, 10),
+  };
+}
+
+function buildAutoRoundTemplate(roundNumber: number) {
+  const presets: Record<
+    number,
+    {
+      title: string;
+      description: string;
+      qCount: number;
+      mins: number;
+      diff: string;
+      minScore: number;
+    }
+  > = {
+    7: {
+      title: 'Vòng 7: BỨT PHÁ',
+      description: 'Mở rộng tự động sau khi vượt qua Vòng 6 — vận dụng linh hoạt kiến thức tổng hợp.',
+      qCount: 30,
+      mins: 30,
+      diff: 'thong_hieu,van_dung',
+      minScore: 60,
+    },
+    8: {
+      title: 'Vòng 8: TINH ANH',
+      description: 'Thử sức các bài toán tư duy và câu Tiếng Việt nâng cao chuẩn học sinh giỏi.',
+      qCount: 30,
+      mins: 28,
+      diff: 'van_dung',
+      minScore: 65,
+    },
+    9: {
+      title: 'Vòng 9: SIÊU TRÍ TUỆ',
+      description: 'Đọc hiểu sâu và giải quyết bài toán nhiều bước dành cho chiến binh xuất sắc.',
+      qCount: 32,
+      mins: 28,
+      diff: 'van_dung',
+      minScore: 70,
+    },
+    10: {
+      title: 'Vòng 10: TRẠNG NGUYÊN VÀNG',
+      description: 'Đề thi tổng hợp đỉnh cao đánh giá toàn diện năng lực Toán và Tiếng Việt.',
+      qCount: 35,
+      mins: 30,
+      diff: 'mixed',
+      minScore: 75,
+    },
+  };
+
+  if (presets[roundNumber]) return presets[roundNumber];
+  return {
+    title: `Vòng ${roundNumber}: ĐỈNH CAO TRI THỨC · CHẶNG ${roundNumber - 10}`,
+    description: 'Vòng thi nâng cao tự động mở rộng theo sự tiến bộ làm bài của học sinh.',
+    qCount: 35,
+    mins: 30,
+    diff: 'van_dung',
+    minScore: 75,
+  };
+}
+
+function ensureNextAutoRoundExists(
+  subject: string,
+  grade: number,
+  nextRoundNumber: number
+): { round: Record<string, unknown>; isNewlyCreated: boolean } {
+  const existing = db
+    .prepare('SELECT * FROM rounds WHERE subject = ? AND grade = ? AND round_number = ?')
+    .get(subject, grade, nextRoundNumber) as Record<string, unknown> | undefined;
+  if (existing) {
+    return { round: existing, isNewlyCreated: false };
+  }
+
+  const tpl = buildAutoRoundTemplate(nextRoundNumber);
+  db.prepare(
+    `INSERT OR IGNORE INTO rounds (
+      subject, grade, round_number, title, description,
+      question_count, duration_minutes, difficulty_profile,
+      unlock_condition, min_score_to_unlock, is_locked_override
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'min_score', ?, 0)`
+  ).run(
+    subject,
+    grade,
+    nextRoundNumber,
+    tpl.title,
+    tpl.description,
+    tpl.qCount,
+    tpl.mins,
+    tpl.diff,
+    tpl.minScore
+  );
+
+  const created = db
+    .prepare('SELECT * FROM rounds WHERE subject = ? AND grade = ? AND round_number = ?')
+    .get(subject, grade, nextRoundNumber) as Record<string, unknown>;
+  return { round: created, isNewlyCreated: true };
+}
+
+function getStudentWeakTopics(studentId: number, subject: string, grade: number): Set<string> {
+  const rows = db
+    .prepare(
+      `SELECT details_json FROM attempts
+       WHERE student_id = ? AND subject = ? AND grade = ?
+       ORDER BY id DESC LIMIT 8`
+    )
+    .all(studentId, subject, grade) as Array<{ details_json: string }>;
+
+  const stats = new Map<string, { ok: number; total: number }>();
+  for (const r of rows) {
+    const items = parseJSON<QuestionReviewItem[]>(r.details_json, []);
+    for (const item of items) {
+      if (!item.topic) continue;
+      const cur = stats.get(item.topic) ?? { ok: 0, total: 0 };
+      cur.total++;
+      if (item.isCorrect) cur.ok++;
+      stats.set(item.topic, cur);
+    }
+  }
+  const weak = new Set<string>();
+  for (const [topic, s] of stats.entries()) {
+    if (s.total >= 2 && s.ok / s.total < 0.7) {
+      weak.add(topic);
+    }
+  }
+  return weak;
+}
+
 app.get('/api/rounds', optionalAuth, (req: AuthedRequest, res) => {
   const subject = req.query.subject === 'toan' ? 'toan' : req.query.subject === 'tieng_viet' ? 'tieng_viet' : null;
   const grade = req.query.grade ? Number(req.query.grade) : null;
+  const autoUpgradeEnabled = getSetting('auto_upgrade_rounds') !== 'false';
 
   let where = 'WHERE 1=1';
   const params: unknown[] = [];
@@ -1061,11 +1206,27 @@ app.get('/api/rounds', optionalAuth, (req: AuthedRequest, res) => {
     params.push(grade);
   }
 
+  type RoundDbRow = {
+    id: number;
+    subject: Subject;
+    grade: Grade;
+    round_number: number;
+    title: string;
+    description: string;
+    question_count: number;
+    duration_minutes: number;
+    difficulty_profile: string;
+    unlock_condition: string;
+    min_score_to_unlock: number;
+    is_locked_override: number;
+  };
   const rounds = db
     .prepare(`SELECT * FROM rounds ${where} ORDER BY subject ASC, grade ASC, round_number ASC`)
-    .all(...params) as Array<Record<string, unknown>>;
+    .all(...params) as RoundDbRow[];
 
-  let attemptsByRound = new Map<number, { bestScore: number; count: number }>();
+  const attemptsByRound = new Map<number, { bestScore: number; count: number }>();
+  const progressByRound = new Map<number, { adaptiveTier: number; streakHigh: number }>();
+
   if (req.user?.role === 'student') {
     const rows = db
       .prepare(
@@ -1078,12 +1239,30 @@ app.get('/api/rounds', optionalAuth, (req: AuthedRequest, res) => {
     for (const r of rows) {
       attemptsByRound.set(r.round_id, { bestScore: r.best_score, count: r.cnt });
     }
+
+    const progRows = db
+      .prepare(
+        `SELECT round_id, adaptive_tier, streak_high
+         FROM student_round_progress
+         WHERE student_id = ?`
+      )
+      .all(req.user.id) as Array<{ round_id: number; adaptive_tier: number; streak_high: number }>;
+    for (const p of progRows) {
+      progressByRound.set(p.round_id, {
+        adaptiveTier: Number(p.adaptive_tier || 1),
+        streakHigh: Number(p.streak_high || 0),
+      });
+    }
   }
 
-  const enriched = rounds.map((r) => {
+  const enrichedAll = rounds.map((r) => {
     const id = Number(r.id);
     const roundNum = Number(r.round_number);
     const stat = attemptsByRound.get(id);
+    const prog = progressByRound.get(id);
+    const tier = autoUpgradeEnabled ? (prog?.adaptiveTier ?? 1) : 1;
+    const tierMeta = getAdaptiveTierMeta(tier);
+
     let unlocked = true;
     if (Number(r.is_locked_override) === 1) {
       unlocked = false;
@@ -1103,15 +1282,93 @@ app.get('/api/rounds', optionalAuth, (req: AuthedRequest, res) => {
         );
       }
     }
+
+    const baseQ = Number(r.question_count);
+    const effectiveQ = Math.min(baseQ + (autoUpgradeEnabled ? tierMeta.extraQuestions : 0), 35);
+
     return {
       ...r,
       unlocked,
       best_score: stat ? stat.bestScore : null,
       attempts_count: stat ? stat.count : 0,
+      adaptive_tier: tier,
+      adaptive_label: tierMeta.label,
+      effective_question_count: effectiveQ,
+      effective_difficulty_label: tierMeta.diffLabel,
+      bonus_star_percent: tierMeta.bonusStarPercent,
+      streak_high: prog?.streakHigh ?? 0,
     };
   });
 
-  res.json({ rounds: enriched });
+  // For students, show base rounds 1..6 plus any higher round unlocked/attempted (and up to 1 upcoming)
+  let visibleRounds = enrichedAll;
+  if (req.user?.role === 'student') {
+    const maxVisibleByBucket = new Map<string, number>();
+    for (const r of enrichedAll) {
+      const bucket = `${r.subject}-${r.grade}`;
+      const num = Number(r.round_number);
+      const currentMax = maxVisibleByBucket.get(bucket) ?? 6;
+      if ((r.unlocked || (r.attempts_count ?? 0) > 0) && num > currentMax) {
+        maxVisibleByBucket.set(bucket, num);
+      }
+    }
+    visibleRounds = enrichedAll.filter((r) => {
+      const bucket = `${r.subject}-${r.grade}`;
+      const cap = maxVisibleByBucket.get(bucket) ?? 6;
+      return Number(r.round_number) <= cap;
+    });
+  }
+
+  res.json({ rounds: visibleRounds, autoUpgradeEnabled });
+});
+
+app.post('/api/rounds', requireTeacher, (req, res) => {
+  const b = req.body ?? {};
+  const subject: Subject = b.subject === 'toan' ? 'toan' : 'tieng_viet';
+  const grade: Grade = Number(b.grade) === 2 ? 2 : 1;
+  const maxRow = db
+    .prepare('SELECT COALESCE(MAX(round_number), 6) as maxNum FROM rounds WHERE subject = ? AND grade = ?')
+    .get(subject, grade) as { maxNum: number };
+  const roundNumber = b.round_number ? Math.max(1, Number(b.round_number)) : maxRow.maxNum + 1;
+  const tpl = buildAutoRoundTemplate(roundNumber);
+  const title = String(b.title ?? '').trim() || tpl.title;
+  const description = String(b.description ?? '').trim() || tpl.description;
+  const questionCount = Math.min(Math.max(Number(b.question_count ?? tpl.qCount), 5), 50);
+  const durationMinutes = Math.min(Math.max(Number(b.duration_minutes ?? tpl.mins), 3), 90);
+  const difficultyProfile = String(b.difficulty_profile ?? tpl.diff);
+  const unlockCondition =
+    b.unlock_condition === 'open' || b.unlock_condition === 'prev_completed'
+      ? b.unlock_condition
+      : 'min_score';
+  const minScore = Math.min(Math.max(Number(b.min_score_to_unlock ?? tpl.minScore), 0), 100);
+
+  try {
+    const info = db
+      .prepare(
+        `INSERT INTO rounds (
+          subject, grade, round_number, title, description,
+          question_count, duration_minutes, difficulty_profile,
+          unlock_condition, min_score_to_unlock, is_locked_override
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
+      )
+      .run(
+        subject,
+        grade,
+        roundNumber,
+        title,
+        description,
+        questionCount,
+        durationMinutes,
+        difficultyProfile,
+        unlockCondition,
+        minScore
+      );
+    res.status(201).json({ id: Number(info.lastInsertRowid), round_number: roundNumber });
+  } catch (err) {
+    res.status(409).json({
+      error: `Vòng ${roundNumber} cho môn học và khối lớp này đã tồn tại.`,
+    });
+  }
 });
 
 app.put('/api/rounds/:id', requireTeacher, (req, res) => {
@@ -1145,6 +1402,23 @@ app.put('/api/rounds/:id', requireTeacher, (req, res) => {
     isLockedOverride,
     id
   );
+  res.json({ success: true });
+});
+
+app.delete('/api/rounds/:id', requireTeacher, (req, res) => {
+  const id = Number(req.params.id);
+  const row = db.prepare('SELECT round_number FROM rounds WHERE id = ?').get(id) as
+    | { round_number: number }
+    | undefined;
+  if (!row) {
+    res.status(404).json({ error: 'Không tìm thấy vòng thi.' });
+    return;
+  }
+  if (row.round_number <= 6) {
+    res.status(400).json({ error: '6 vòng thi nền tảng không thể xóa (thầy/cô có thể tạm khóa).' });
+    return;
+  }
+  db.prepare('DELETE FROM rounds WHERE id = ?').run(id);
   res.json({ success: true });
 });
 
@@ -1480,30 +1754,67 @@ app.post('/api/sessions/start', requireAuth, (req: AuthedRequest, res) => {
 
     subject = round.subject as Subject;
     const roundGrade = Number(round.grade) as Grade;
-    const qCount = Number(round.question_count);
-    durationMinutes = Number(round.duration_minutes);
-    title = `${String(round.title)} (${subject === 'toan' ? 'Toán' : 'Tiếng Việt'} Lớp ${roundGrade})`;
+    const autoUpgradeEnabled = getSetting('auto_upgrade_rounds') !== 'false';
+    const prog = db
+      .prepare('SELECT adaptive_tier FROM student_round_progress WHERE student_id = ? AND round_id = ?')
+      .get(studentId, roundId) as { adaptive_tier: number } | undefined;
+    const tier = autoUpgradeEnabled ? (prog?.adaptive_tier ?? 1) : 1;
+    const tierMeta = getAdaptiveTierMeta(tier);
 
-    const diffList = String(round.difficulty_profile)
-      .split(',')
-      .map((s) => s.trim())
-      .filter((d) => ['nhan_biet', 'thong_hieu', 'van_dung'].includes(d));
+    const qCount = Math.min(
+      Number(round.question_count) + (autoUpgradeEnabled ? tierMeta.extraQuestions : 0),
+      35
+    );
+    durationMinutes = Number(round.duration_minutes) + (tier >= 3 ? 2 : 0);
+    title =
+      tier > 1
+        ? `${String(round.title)} · Nâng cấp ${tierMeta.label} (${subject === 'toan' ? 'Toán' : 'Tiếng Việt'} Lớp ${roundGrade})`
+        : `${String(round.title)} (${subject === 'toan' ? 'Toán' : 'Tiếng Việt'} Lớp ${roundGrade})`;
 
-    let pool: Array<{ id: number }> = [];
-    if (diffList.length > 0 && round.difficulty_profile !== 'mixed') {
-      const placeholders = diffList.map(() => '?').join(',');
-      pool = db
-        .prepare(
-          `SELECT id FROM questions WHERE subject = ? AND grade = ? AND status = 'approved' AND difficulty IN (${placeholders})`
-        )
-        .all(subject, roundGrade, ...diffList) as Array<{ id: number }>;
+    const allApproved = db
+      .prepare(
+        "SELECT id, difficulty, topic FROM questions WHERE subject = ? AND grade = ? AND status = 'approved'"
+      )
+      .all(subject, roundGrade) as Array<{ id: number; difficulty: Difficulty; topic: string }>;
+
+    const weakTopics = getStudentWeakTopics(studentId, subject, roundGrade);
+
+    let desiredDiffs: Difficulty[];
+    if (tier >= 3) {
+      desiredDiffs = ['van_dung', 'thong_hieu'];
+    } else if (tier === 2) {
+      desiredDiffs = ['thong_hieu', 'van_dung', 'nhan_biet'];
+    } else {
+      const parsed = String(round.difficulty_profile)
+        .split(',')
+        .map((s) => s.trim())
+        .filter((d): d is Difficulty => ['nhan_biet', 'thong_hieu', 'van_dung'].includes(d));
+      desiredDiffs = parsed.length > 0 && round.difficulty_profile !== 'mixed'
+        ? parsed
+        : ['nhan_biet', 'thong_hieu', 'van_dung'];
     }
-    if (pool.length < qCount) {
-      pool = db
-        .prepare("SELECT id FROM questions WHERE subject = ? AND grade = ? AND status = 'approved'")
-        .all(subject, roundGrade) as Array<{ id: number }>;
+
+    const primaryPool = allApproved.filter((q) => desiredDiffs.includes(q.difficulty));
+    const weakPool = primaryPool.filter((q) => weakTopics.has(q.topic));
+    const regularPool = primaryPool.filter((q) => !weakTopics.has(q.topic));
+    const weakTarget = Math.min(weakPool.length, Math.floor(qCount * 0.35));
+
+    const chosen: number[] = [
+      ...shuffleArray(weakPool.map((q) => q.id)).slice(0, weakTarget),
+      ...shuffleArray(regularPool.map((q) => q.id)),
+    ];
+    if (chosen.length < qCount) {
+      const remainingWeak = shuffleArray(weakPool.map((q) => q.id)).slice(weakTarget);
+      chosen.push(...remainingWeak);
     }
-    questionIds = shuffleArray(pool.map((p) => p.id)).slice(0, Math.min(qCount, pool.length));
+    if (chosen.length < qCount) {
+      const chosenSet = new Set(chosen);
+      const fallback = shuffleArray(
+        allApproved.filter((q) => !chosenSet.has(q.id)).map((q) => q.id)
+      );
+      chosen.push(...fallback);
+    }
+    questionIds = Array.from(new Set(chosen)).slice(0, Math.min(qCount, allApproved.length));
   } else if (mode === 'mock') {
     if (b.examId) {
       examId = Number(b.examId);
@@ -1783,9 +2094,30 @@ app.post('/api/sessions/:id/submit', requireAuth, (req: AuthedRequest, res) => {
     const bonus = Number(getSetting('daily_challenge_reward_stars') ?? 15);
     earnedStars += bonus;
   }
-  const earnedXp = score100 + correctCount * 10;
+
+  const autoUpgradeEnabled = getSetting('auto_upgrade_rounds') !== 'false';
+  let roundTierForBonus = 1;
+  if (session.mode === 'round' && session.round_id && autoUpgradeEnabled) {
+    const progRow = db
+      .prepare('SELECT adaptive_tier FROM student_round_progress WHERE student_id = ? AND round_id = ?')
+      .get(req.user!.id, Number(session.round_id)) as { adaptive_tier: number } | undefined;
+    roundTierForBonus = progRow?.adaptive_tier ?? 1;
+    if (roundTierForBonus > 1 && score100 >= 60) {
+      earnedStars += (roundTierForBonus - 1) * 3;
+    }
+  }
+  const earnedXp = score100 + correctCount * 10 + (roundTierForBonus - 1) * 15;
 
   let attemptId = 0;
+  let upgradeInfo: {
+    roundUpgraded: boolean;
+    tierBefore: number;
+    tierAfter: number;
+    tierLabel: string;
+    newRoundUnlocked?: { roundNumber: number; title: string; isNewlyCreated: boolean } | null;
+    supportNote?: string | null;
+  } | null = null;
+
   const tx = db.transaction(() => {
     const lockRes = db
       .prepare("UPDATE exam_sessions SET status = 'submitted' WHERE id = ? AND status = 'in_progress'")
@@ -1838,6 +2170,119 @@ app.post('/api/sessions/:id/submit', requireAuth, (req: AuthedRequest, res) => {
         bronze_medals = bronze_medals + ?
        WHERE id = ?`
     ).run(earnedStars, earnedXp, goldInc, silverInc, bronzeInc, req.user!.id);
+
+    // Update adaptive round progress & unlock/generate next round automatically
+    if (session.mode === 'round' && session.round_id) {
+      const roundIdNum = Number(session.round_id);
+      const currentRound = db.prepare('SELECT * FROM rounds WHERE id = ?').get(roundIdNum) as
+        | Record<string, unknown>
+        | undefined;
+
+      const prevProg = db
+        .prepare('SELECT * FROM student_round_progress WHERE student_id = ? AND round_id = ?')
+        .get(req.user!.id, roundIdNum) as
+        | {
+            adaptive_tier: number;
+            last_score: number;
+            best_score: number;
+            attempts_count: number;
+            streak_high: number;
+          }
+        | undefined;
+
+      const tierBefore = prevProg?.adaptive_tier ?? 1;
+      const prevAttemptsCount = prevProg?.attempts_count ?? 0;
+      const prevBest = prevProg?.best_score ?? 0;
+      const prevLast = prevProg?.last_score ?? 0;
+      const prevStreak = prevProg?.streak_high ?? 0;
+
+      let tierAfter = tierBefore;
+      let supportNote: string | null = null;
+      const nextStreak = score100 >= 80 ? prevStreak + 1 : 0;
+
+      if (autoUpgradeEnabled) {
+        if (
+          score100 >= 85 ||
+          (prevAttemptsCount > 0 && score100 >= 75 && score100 >= prevLast + 10)
+        ) {
+          tierAfter = Math.min(tierBefore + 1, 10);
+        } else if (
+          prevAttemptsCount > 0 &&
+          score100 < 50 &&
+          prevLast < 50 &&
+          tierBefore > 1
+        ) {
+          tierAfter = tierBefore - 1;
+          supportNote =
+            'Hệ thống đã điều chỉnh nhẹ độ khó để giúp em ôn chắc kiến thức nền tảng trước khi bứt phá tiếp!';
+        }
+      }
+
+      const newBest = Math.max(prevBest, score100);
+      db.prepare(
+        `INSERT INTO student_round_progress (
+          student_id, round_id, adaptive_tier, last_score, best_score, attempts_count, streak_high, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
+        ON CONFLICT(student_id, round_id) DO UPDATE SET
+          adaptive_tier = excluded.adaptive_tier,
+          last_score = excluded.last_score,
+          best_score = excluded.best_score,
+          attempts_count = excluded.attempts_count,
+          streak_high = excluded.streak_high,
+          updated_at = datetime('now')`
+      ).run(
+        req.user!.id,
+        roundIdNum,
+        tierAfter,
+        score100,
+        newBest,
+        prevAttemptsCount + 1,
+        nextStreak
+      );
+
+      let newRoundUnlocked: {
+        roundNumber: number;
+        title: string;
+        isNewlyCreated: boolean;
+      } | null = null;
+
+      if (currentRound && autoUpgradeEnabled && score100 >= 60) {
+        const nextNum = Number(currentRound.round_number) + 1;
+        const { round: nextRound, isNewlyCreated } = ensureNextAutoRoundExists(
+          String(currentRound.subject),
+          Number(currentRound.grade),
+          nextNum
+        );
+        const minReq =
+          nextRound.unlock_condition === 'min_score'
+            ? Number(nextRound.min_score_to_unlock ?? 0)
+            : 0;
+        const wasAlreadyUnlocked =
+          prevAttemptsCount > 0 &&
+          (nextRound.unlock_condition !== 'min_score' || prevBest >= minReq);
+        const isNowUnlocked =
+          Number(nextRound.is_locked_override ?? 0) === 0 &&
+          (nextRound.unlock_condition !== 'min_score' || newBest >= minReq);
+
+        if (isNowUnlocked && !wasAlreadyUnlocked) {
+          newRoundUnlocked = {
+            roundNumber: nextNum,
+            title: String(nextRound.title),
+            isNewlyCreated,
+          };
+        }
+      }
+
+      const afterMeta = getAdaptiveTierMeta(tierAfter);
+      upgradeInfo = {
+        roundUpgraded: tierAfter > tierBefore,
+        tierBefore,
+        tierAfter,
+        tierLabel: afterMeta.label,
+        newRoundUnlocked,
+        supportNote,
+      };
+    }
   });
 
   try {
@@ -1868,6 +2313,7 @@ app.post('/api/sessions/:id/submit', requireAuth, (req: AuthedRequest, res) => {
     medal,
     details,
     createdAt: new Date().toISOString(),
+    upgradeInfo,
   });
 });
 
@@ -1996,7 +2442,7 @@ app.get('/api/leaderboard', optionalAuth, (req: AuthedRequest, res) => {
     attemptWhere += ' AND s.grade = ?';
     params.push(grade);
   }
-  if (roundNumber && roundNumber >= 1 && roundNumber <= 6) {
+  if (roundNumber && roundNumber >= 1) {
     attemptWhere += ' AND r.round_number = ?';
     params.push(roundNumber);
   }
@@ -2377,6 +2823,7 @@ app.put('/api/settings', requireTeacher, (req, res) => {
     'sound_default',
     'daily_challenge_reward_stars',
     'allow_student_leaderboard',
+    'auto_upgrade_rounds',
     'ai_guidelines',
   ];
   for (const k of allowedKeys) {

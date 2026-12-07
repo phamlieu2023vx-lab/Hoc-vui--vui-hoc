@@ -127,6 +127,12 @@ export interface RoundConfig {
   unlocked?: boolean;
   best_score?: number | null;
   attempts_count?: number;
+  adaptive_tier?: number;
+  adaptive_label?: string;
+  effective_question_count?: number;
+  effective_difficulty_label?: string;
+  bonus_star_percent?: number;
+  streak_high?: number;
 }
 
 export interface CustomExam {
@@ -184,6 +190,19 @@ export interface QuestionReviewItem {
   maxPoints: number;
 }
 
+export interface RoundUpgradeInfo {
+  roundUpgraded: boolean;
+  tierBefore: number;
+  tierAfter: number;
+  tierLabel: string;
+  newRoundUnlocked?: {
+    roundNumber: number;
+    title: string;
+    isNewlyCreated: boolean;
+  } | null;
+  supportNote?: string | null;
+}
+
 export interface AttemptResult {
   attemptId: number;
   sessionId: string;
@@ -202,6 +221,7 @@ export interface AttemptResult {
   medal: 'gold' | 'silver' | 'bronze' | 'none';
   details: QuestionReviewItem[];
   createdAt: string;
+  upgradeInfo?: RoundUpgradeInfo | null;
 }
 
 export interface AttemptSummary {
@@ -254,4 +274,5 @@ export interface AppSettings {
   daily_challenge_reward_stars: string;
   ai_guidelines: string;
   allow_student_leaderboard: string;
+  auto_upgrade_rounds?: string;
 }

@@ -53,6 +53,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
   const [selectedGrade, setSelectedGrade] = useState<Grade>(user.grade ?? 1);
   const [selectedSubject, setSelectedSubject] = useState<Subject>('tieng_viet');
   const [rounds, setRounds] = useState<RoundConfig[]>([]);
+  const [autoUpgradeEnabled, setAutoUpgradeEnabled] = useState(true);
   const [topics, setTopics] = useState<Array<{ subject: Subject; grade: Grade; topic: string; count: number }>>([]);
   const [customExams, setCustomExams] = useState<CustomExam[]>([]);
   const [activeSession, setActiveSession] = useState<ExamSession | null>(null);
@@ -100,13 +101,14 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
   const loadWorkspaceData = useCallback(async () => {
     try {
       const [roundsRes, statsRes, examsRes] = await Promise.all([
-        apiFetch<{ rounds: RoundConfig[] }>(`/api/rounds?grade=${selectedGrade}`),
+        apiFetch<{ rounds: RoundConfig[]; autoUpgradeEnabled?: boolean }>(`/api/rounds?grade=${selectedGrade}`),
         apiFetch<{ topics: Array<{ subject: Subject; grade: Grade; topic: string; count: number }> }>(
           '/api/questions/stats'
         ),
         apiFetch<{ exams: CustomExam[] }>(`/api/exams?grade=${selectedGrade}`),
       ]);
       setRounds(roundsRes.rounds);
+      setAutoUpgradeEnabled(roundsRes.autoUpgradeEnabled !== false);
       setTopics(statsRes.topics);
       setCustomExams(examsRes.exams);
     } catch (err) {
@@ -309,7 +311,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
       <div className="flex items-center gap-2 overflow-x-auto pb-2 mb-6">
         {(
           [
-            { id: 'arenas', label: '6 Vòng thi chính thức', icon: Compass },
+            { id: 'arenas', label: 'Vòng thi Nâng cấp', icon: Compass },
             { id: 'modes', label: 'Luyện tập & Thi đấu', icon: Play },
             { id: 'profile', label: 'Thành tích & Lịch sử', icon: Award },
             { id: 'leaderboard', label: 'Bảng xếp hạng', icon: Trophy },
@@ -436,37 +438,51 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
             </button>
           </div>
 
-          {/* 6 ROUNDS GRID */}
+          {/* ADAPTIVE & UNLIMITED ROUNDS GRID */}
           <div>
             <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
               <div>
                 <h3 className="text-xl font-extrabold text-slate-900">
-                  Hành trình 6 Vòng thi ·{' '}
+                  Lộ trình Vòng thi Tự động Nâng cấp ·{' '}
                   {selectedSubject === 'tieng_viet' ? 'Tiếng Việt' : 'Toán học'} Lớp{' '}
                   {selectedGrade}
                 </h3>
-                <p className="text-sm text-slate-600">
-                  Chinh phục lần lượt từng vòng để tích lũy sao thưởng và huy chương Vàng, Bạc, Đồng!
+                <p className="text-sm text-slate-600 mt-0.5">
+                  {autoUpgradeEnabled
+                    ? `Hiện có ${subjectRounds.length} vòng thi. Đạt từ 85 điểm để tự động nâng cấp độ khó & mở thêm vòng mới vượt qua Vòng 6!`
+                    : `Hiện có ${subjectRounds.length} vòng thi theo cấu hình của giáo viên.`}
                 </p>
               </div>
+              {autoUpgradeEnabled && subjectRounds.length > 0 && (
+                <div className="rounded-2xl bg-sky-50 border border-sky-200 px-4 py-2.5 text-xs font-bold text-sky-800 tabular-nums">
+                  Cấp độ cao nhất đang mở: Cấp{' '}
+                  {Math.max(...subjectRounds.map((r) => r.adaptive_tier ?? 1))} · Đã mở{' '}
+                  {subjectRounds.filter((r) => r.unlocked !== false).length}/{subjectRounds.length} vòng
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {subjectRounds.map((r) => {
                 const isUnlocked = r.unlocked !== false;
+                const tier = r.adaptive_tier ?? 1;
+                const qCount = r.effective_question_count ?? r.question_count;
+                const bonusPct = r.bonus_star_percent ?? 0;
                 return (
                   <div
                     key={r.id}
                     className={`rounded-2xl border p-5 flex flex-col justify-between transition-all ${
                       isUnlocked
-                        ? 'bg-white border-slate-200 hover:border-sky-400'
+                        ? tier > 1 || r.round_number > 6
+                          ? 'bg-white border-amber-300 hover:border-orange-400 shadow-sm'
+                          : 'bg-white border-slate-200 hover:border-sky-400'
                         : 'bg-slate-100/80 border-slate-200 opacity-75'
                     }`}
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-500 mb-2">
                         <span className="tabular-nums">
-                          {r.question_count} câu hỏi · {r.duration_minutes} phút
+                          {qCount} câu hỏi · {r.duration_minutes} phút
                         </span>
                         {r.best_score !== null && r.best_score !== undefined && (
                           <span className="text-emerald-700 font-bold tabular-nums">
@@ -475,9 +491,20 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                         )}
                       </div>
                       <h4 className="text-lg font-extrabold text-slate-900">{r.title}</h4>
+                      {autoUpgradeEnabled && (
+                        <div className="mt-1.5 text-xs font-bold text-orange-600 tabular-nums">
+                          {r.adaptive_label ?? 'Cấp 1 · Cơ bản'}
+                          {bonusPct > 0 ? ` · +${bonusPct}% sao thưởng` : ''}
+                        </div>
+                      )}
                       <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
                         {r.description}
                       </p>
+                      {autoUpgradeEnabled && tier > 1 && r.effective_difficulty_label && (
+                        <p className="text-xs text-sky-700 font-semibold mt-2">
+                          Thích ứng: {r.effective_difficulty_label}
+                        </p>
+                      )}
                     </div>
 
                     <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
@@ -492,10 +519,18 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                               grade: selectedGrade,
                             })
                           }
-                          className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm transition-colors cursor-pointer"
+                          className={`w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-white font-bold text-sm transition-colors cursor-pointer ${
+                            tier > 1 || r.round_number > 6
+                              ? 'bg-orange-500 hover:bg-orange-600'
+                              : 'bg-sky-600 hover:bg-sky-700'
+                          }`}
                         >
                           <Play className="w-4 h-4 fill-current" />
-                          {(r.attempts_count ?? 0) > 0 ? 'Thi lại vòng này' : 'Bắt đầu thi'}
+                          {(r.attempts_count ?? 0) > 0
+                            ? tier > 1
+                              ? `Thử thách ${r.adaptive_label?.split('·')[0].trim()}`
+                              : 'Thi lại vòng này'
+                            : 'Bắt đầu thi'}
                         </button>
                       ) : (
                         <div className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-200 text-slate-600 font-bold text-xs">

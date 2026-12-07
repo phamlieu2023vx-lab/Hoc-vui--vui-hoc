@@ -171,6 +171,16 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ onSettingsUp
   const [roundFilterSubject, setRoundFilterSubject] = useState<Subject>('tieng_viet');
   const [roundFilterGrade, setRoundFilterGrade] = useState<Grade>(1);
   const [editingRound, setEditingRound] = useState<RoundConfig | null>(null);
+  const [showAddRoundModal, setShowAddRoundModal] = useState(false);
+  const [newRoundForm, setNewRoundForm] = useState({
+    title: '',
+    description: '',
+    question_count: 30,
+    duration_minutes: 30,
+    difficulty_profile: 'thong_hieu,van_dung',
+    unlock_condition: 'min_score' as RoundConfig['unlock_condition'],
+    min_score_to_unlock: 65,
+  });
 
   // Contests
   const [contests, setContests] = useState<ContestRoom[]>([]);
@@ -207,6 +217,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ onSettingsUp
     daily_challenge_reward_stars: '15',
     ai_guidelines: '',
     allow_student_leaderboard: 'true',
+    auto_upgrade_rounds: 'true',
   });
   const [newTeacherPassword, setNewTeacherPassword] = useState('');
 
@@ -1190,17 +1201,19 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ onSettingsUp
             </div>
           )}
 
-          {/* 6. QUẢN LÝ VÒNG THI */}
+          {/* 6. QUẢN LÝ VÒNG THI & NÂNG CẤP TỰ ĐỘNG */}
           {section === 'rounds' && (
             <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-xl font-extrabold text-slate-900">Cấu hình 6 Vòng thi</h2>
+                  <h2 className="text-xl font-extrabold text-slate-900">
+                    Quản lý Vòng thi &amp; Nâng cấp Tự động ({rounds.length} vòng)
+                  </h2>
                   <p className="text-sm text-slate-500">
-                    Tùy chỉnh số câu, thời gian, độ khó và điều kiện mở khóa cho từng vòng.
+                    Các vòng thi không giới hạn ở 6 vòng và tự động nâng cấp độ khó, số câu, cũng như mở thêm vòng mới theo tiến bộ làm bài của từng học sinh.
                   </p>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <select
                     value={roundFilterSubject}
                     onChange={(e) => setRoundFilterSubject(e.target.value as Subject)}
@@ -1217,7 +1230,72 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ onSettingsUp
                     <option value={1}>Lớp 1</option>
                     <option value={2}>Lớp 2</option>
                   </select>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextNum =
+                        rounds.length > 0
+                          ? Math.max(...rounds.map((r) => r.round_number)) + 1
+                          : 7;
+                      setNewRoundForm({
+                        title: `Vòng ${nextNum}: THỬ THÁCH MỞ RỘNG`,
+                        description:
+                          'Vòng thi nâng cao dành cho học sinh hoàn thành xuất sắc các vòng trước.',
+                        question_count: 30,
+                        duration_minutes: 30,
+                        difficulty_profile: 'thong_hieu,van_dung',
+                        unlock_condition: 'min_score',
+                        min_score_to_unlock: 65,
+                      });
+                      setShowAddRoundModal(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Thêm vòng thi mới
+                  </button>
                 </div>
+              </div>
+
+              {/* Adaptive Auto-Upgrade Toggle Card */}
+              <div className="rounded-2xl bg-sky-50 border border-sky-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <div className="font-extrabold text-slate-900 text-sm">
+                    Tự động nâng cấp vòng thi theo tiến bộ học sinh
+                  </div>
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    Khi bật: học sinh đạt từ 85 điểm (hoặc tiến bộ rõ rệt) sẽ tự động nâng cấp độ khó, tăng câu thử thách, ưu tiên ôn chủ đề yếu và tự động mở thêm Vòng 7, Vòng 8, Vòng 9+ không giới hạn.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const nextVal = settingsForm.auto_upgrade_rounds === 'false' ? 'true' : 'false';
+                    try {
+                      await apiFetch('/api/settings', {
+                        method: 'PUT',
+                        body: JSON.stringify({ auto_upgrade_rounds: nextVal }),
+                      });
+                      setSettingsForm({ ...settingsForm, auto_upgrade_rounds: nextVal });
+                      showToast(
+                        'ok',
+                        nextVal === 'true'
+                          ? 'Đã bật chế độ tự động nâng cấp vòng thi theo tiến bộ!'
+                          : 'Đã chuyển về chế độ vòng thi cố định.'
+                      );
+                      await onSettingsUpdated();
+                    } catch (err) {
+                      showToast('err', err instanceof Error ? err.message : 'Không thể lưu cài đặt.');
+                    }
+                  }}
+                  className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-colors cursor-pointer shrink-0 ${
+                    settingsForm.auto_upgrade_rounds !== 'false'
+                      ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                      : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
+                  }`}
+                >
+                  {settingsForm.auto_upgrade_rounds !== 'false' ? 'Đang bật tự động nâng cấp' : 'Đang tắt tự động nâng cấp'}
+                </button>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1228,13 +1306,33 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ onSettingsUp
                         <div className="font-extrabold text-slate-900">{r.title}</div>
                         <div className="text-xs text-slate-500 mt-0.5">{r.description}</div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setEditingRound(r)}
-                        className="px-3 py-1.5 rounded-lg bg-sky-50 text-sky-700 text-xs font-bold hover:bg-sky-100 cursor-pointer shrink-0"
-                      >
-                        Chỉnh sửa
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setEditingRound(r)}
+                          className="px-3 py-1.5 rounded-lg bg-sky-50 text-sky-700 text-xs font-bold hover:bg-sky-100 cursor-pointer"
+                        >
+                          Chỉnh sửa
+                        </button>
+                        {r.round_number > 6 && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await apiFetch(`/api/rounds/${r.id}`, { method: 'DELETE' });
+                                showToast('ok', `Đã xóa ${r.title}.`);
+                                await loadRounds();
+                              } catch (err) {
+                                showToast('err', err instanceof Error ? err.message : 'Lỗi xóa vòng thi.');
+                              }
+                            }}
+                            className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            title="Xóa vòng mở rộng"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <div className="text-xs text-slate-700 font-semibold flex flex-wrap gap-3 tabular-nums">
                       <span>{r.question_count} câu hỏi</span>
@@ -1582,7 +1680,10 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ onSettingsUp
                     className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold"
                   >
                     <option value="">Tất cả vòng thi</option>
-                    {[1, 2, 3, 4, 5, 6].map((n) => (
+                    {Array.from(
+                      { length: Math.max(6, ...rounds.map((r) => r.round_number)) },
+                      (_, i) => i + 1
+                    ).map((n) => (
                       <option key={n} value={String(n)}>
                         Vòng {n}
                       </option>
@@ -1848,7 +1949,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ onSettingsUp
                       className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
                     />
                   </div>
-                  <div className="flex flex-wrap gap-6">
+                  <div className="flex flex-col gap-3">
                     <label className="flex items-center gap-2 text-sm font-semibold text-slate-700">
                       <input
                         type="checkbox"
@@ -1861,6 +1962,19 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ onSettingsUp
                         }
                       />
                       Cho phép học sinh xem Bảng xếp hạng chung (đã ẩn thông tin riêng tư)
+                    </label>
+                    <label className="flex items-center gap-2 text-sm font-semibold text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={settingsForm.auto_upgrade_rounds !== 'false'}
+                        onChange={(e) =>
+                          setSettingsForm({
+                            ...settingsForm,
+                            auto_upgrade_rounds: e.target.checked ? 'true' : 'false',
+                          })
+                        }
+                      />
+                      Tự động nâng cấp vòng thi &amp; mở thêm vòng mới theo tiến bộ của học sinh
                     </label>
                   </div>
                   <div>
@@ -2407,6 +2521,132 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ onSettingsUp
                 className="px-5 py-2 rounded-xl bg-sky-600 text-white font-bold text-sm cursor-pointer"
               >
                 Lưu cấu hình
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL: ADD NEW EXPANSION ROUND */}
+      {showAddRoundModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              try {
+                await apiFetch('/api/rounds', {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    subject: roundFilterSubject,
+                    grade: roundFilterGrade,
+                    ...newRoundForm,
+                  }),
+                });
+                showToast('ok', 'Đã thêm vòng thi mới!');
+                setShowAddRoundModal(false);
+                await loadRounds();
+              } catch (err) {
+                showToast('err', err instanceof Error ? err.message : 'Lỗi thêm vòng thi.');
+              }
+            }}
+            className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 shadow-xl"
+          >
+            <h3 className="text-lg font-extrabold text-slate-900">
+              Thêm vòng thi mới · {roundFilterSubject === 'toan' ? 'Toán' : 'Tiếng Việt'} Lớp {roundFilterGrade}
+            </h3>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Tên vòng thi</label>
+              <input
+                type="text"
+                required
+                value={newRoundForm.title}
+                onChange={(e) => setNewRoundForm({ ...newRoundForm, title: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Mô tả ngắn</label>
+              <textarea
+                rows={2}
+                value={newRoundForm.description}
+                onChange={(e) => setNewRoundForm({ ...newRoundForm, description: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Số câu hỏi</label>
+                <input
+                  type="number"
+                  min={5}
+                  max={50}
+                  value={newRoundForm.question_count}
+                  onChange={(e) =>
+                    setNewRoundForm({ ...newRoundForm, question_count: Number(e.target.value) })
+                  }
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Thời gian (phút)</label>
+                <input
+                  type="number"
+                  min={3}
+                  max={90}
+                  value={newRoundForm.duration_minutes}
+                  onChange={(e) =>
+                    setNewRoundForm({ ...newRoundForm, duration_minutes: Number(e.target.value) })
+                  }
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Độ khó ưu tiên</label>
+                <select
+                  value={newRoundForm.difficulty_profile}
+                  onChange={(e) =>
+                    setNewRoundForm({ ...newRoundForm, difficulty_profile: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                >
+                  <option value="nhan_biet,thong_hieu">Cơ bản &amp; Thông hiểu</option>
+                  <option value="thong_hieu,van_dung">Thông hiểu &amp; Vận dụng</option>
+                  <option value="van_dung">Vận dụng nâng cao</option>
+                  <option value="mixed">Tổng hợp đa mức độ</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Điểm mở khóa (/100)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={newRoundForm.min_score_to_unlock}
+                  onChange={(e) =>
+                    setNewRoundForm({
+                      ...newRoundForm,
+                      min_score_to_unlock: Number(e.target.value),
+                    })
+                  }
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowAddRoundModal(false)}
+                className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-bold text-sm cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                className="px-5 py-2 rounded-xl bg-sky-600 text-white font-bold text-sm cursor-pointer"
+              >
+                Tạo vòng thi
               </button>
             </div>
           </form>

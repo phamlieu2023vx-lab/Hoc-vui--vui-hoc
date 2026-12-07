@@ -9,7 +9,9 @@ import {
   Medal,
   RotateCcw,
   Send,
+  Sparkles,
   Star,
+  TrendingUp,
   Volume2,
   VolumeX,
   XCircle,
@@ -223,6 +225,45 @@ export const ExamArena: React.FC<ExamArenaProps> = ({
               </div>
             </div>
           </div>
+
+          {/* Adaptive Auto-Upgrade & New Round Unlocked Callout */}
+          {result.upgradeInfo &&
+            (result.upgradeInfo.roundUpgraded ||
+              result.upgradeInfo.newRoundUnlocked ||
+              result.upgradeInfo.supportNote) && (
+              <div className="mb-6 rounded-2xl bg-amber-50 border border-amber-300 p-4 sm:p-5 space-y-2">
+                {result.upgradeInfo.roundUpgraded && (
+                  <div className="flex items-start gap-3">
+                    <TrendingUp className="w-5 h-5 text-orange-600 shrink-0 mt-0.5" />
+                    <div className="text-sm text-slate-800">
+                      <span className="font-extrabold text-orange-700">
+                        Vòng thi tự động nâng cấp lên {result.upgradeInfo.tierLabel}!
+                      </span>{' '}
+                      Ở lần thi tiếp theo của vòng này, câu hỏi sẽ nâng độ thử thách và thưởng thêm sao theo sự tiến bộ của em.
+                    </div>
+                  </div>
+                )}
+                {result.upgradeInfo.newRoundUnlocked && (
+                  <div className="flex items-start gap-3">
+                    <Sparkles className="w-5 h-5 text-sky-600 shrink-0 mt-0.5" />
+                    <div className="text-sm text-slate-800">
+                      <span className="font-extrabold text-sky-800">
+                        {result.upgradeInfo.newRoundUnlocked.isNewlyCreated
+                          ? `Mở rộng lộ trình mới: ${result.upgradeInfo.newRoundUnlocked.title}!`
+                          : `Đã mở khóa: ${result.upgradeInfo.newRoundUnlocked.title}!`}
+                      </span>{' '}
+                      Em đã sẵn sàng chinh phục vòng thử thách tiếp theo ngay trong Đấu trường.
+                    </div>
+                  </div>
+                )}
+                {result.upgradeInfo.supportNote && (
+                  <div className="text-sm text-slate-700">
+                    <span className="font-bold text-sky-800">Gợi ý từ Trợ lý học tập: </span>
+                    {result.upgradeInfo.supportNote}
+                  </div>
+                )}
+              </div>
+            )}
 
           {/* Actions */}
           <div className="flex flex-wrap items-center justify-between gap-3 pb-6 border-b border-slate-200">
